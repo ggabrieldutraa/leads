@@ -247,6 +247,9 @@ async def update_me(payload: UserPrefsUpdate, user: dict = Depends(get_current_u
     updates = {k: v for k, v in payload.model_dump().items() if v is not None}
     if updates:
         await db.users.update_one({"id": user["id"]}, {"$set": updates})
+        if "name" in updates:
+            await db.leads.update_many({"owner_id": user["id"]}, {"$set": {"owner_name": updates["name"]}})
+            await db.tasks.update_many({"assignee_id": user["id"]}, {"$set": {"assignee_name": updates["name"]}})
     u = await db.users.find_one({"id": user["id"]}, {"_id": 0, "password_hash": 0})
     return u
 
@@ -277,9 +280,6 @@ async def admin_update_user(user_id: str, payload: AdminUserUpdate, user: dict =
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Usuário não encontrado")
     u = await db.users.find_one({"id": user_id}, {"_id": 0, "password_hash": 0})
-    # propagate owner_name change to leads
-    if "role" in updates or "status" in updates:
-        pass
     return u
 
 
