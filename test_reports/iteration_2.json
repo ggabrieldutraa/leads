@@ -1,0 +1,66 @@
+{
+  "summary": "Iteration 2 end-to-end testing complete. 16/16 backend pytest tests pass and full UI flow verified. Covered: pending-registration flow, role-based access (admin/vendedor/visualizador), admin user management (approve, role/status change, no self-delete), public capture page, profile preferences, new dashboard KPIs (no currency), conditional referral fields in lead form. No critical issues found.",
+  "tested_scope": ["backend", "frontend", "auth", "integration", "role-based-access"],
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "backend_tests_pass": "16/16 in /app/backend/tests/backend_test.py",
+  "passed_tests": [
+    "Auth: admin@ninja.com / ninja2026 login sets httpOnly access_token cookie, returns role=admin/status=active",
+    "Auth: POST /api/auth/register returns ok+pending message, does NOT set cookies, /auth/me returns 401",
+    "Auth: pending user login returns 403 with 'aguardando aprovação' message",
+    "Auth: duplicate email registration returns 400",
+    "Admin: GET /api/admin/users returns full list (no password_hash, no _id leak)",
+    "Admin: GET /api/admin/users returns 403 for non-admin (vendedor)",
+    "Admin: DELETE /api/admin/users/{own_id} returns 400 (cannot delete self)",
+    "Admin: PATCH /api/admin/users invalid role → 400; valid role+status update persists",
+    "Admin: After PATCH status=active, the previously-pending user can login successfully",
+    "Leads: vendedor list returns ONLY their own leads (filtered by owner_id)",
+    "Leads: vendedor GET/PATCH of another user's lead → 403",
+    "Leads: visualizador sees all leads but POST /api/leads → 403",
+    "Leads: how_found + referrer_name + referral_paid roundtrip; no value/amount fields in response",
+    "Public: POST /api/public/leads (no auth) creates lead in stage=prospeccao with source=captacao_publica, owner=admin, and message → note prefixed '[Mensagem da captação pública]'",
+    "Profile: PATCH /api/users/me updates notify_whatsapp + whatsapp_number, persists across GET",
+    "Dashboard: /api/dashboard/metrics returns total_leads, contracts_won, conversion_rate, in_negotiation, new_this_week, pending_referral_payouts; NO total_value/won_value/currency fields; conversion math correct",
+    "UI Admin login → dashboard renders 6 KPI cards (kpi-contracts-won, kpi-conversion, kpi-in-negotiation, kpi-new-week, kpi-pending-referrals + Leads Totais); 'pending-users-banner' visible with 9 cadastros aguardando",
+    "UI Sidebar: nav-admin AND nav-profile shown for admin",
+    "UI /admin: page loads with pending-section visible, role-select/status-select/approve/deactivate/delete buttons rendered per user",
+    "UI /perfil: capture-url-input shows /captar URL, notify-whatsapp-checkbox toggles whatsapp-input visibility, save-profile-btn persists",
+    "UI LeadFormDialog: lead-how-found-select present, NO lead-value-input field; selecting 'Indicação' reveals referrer + paid checkbox, switching to 'Google' hides them",
+    "UI /captar (no auth, separate page): form renders, Indicação reveals cap-referrer-input, submit shows success screen ('Recebemos seu contato')",
+    "UI /leads: ORIGEM column present, VALOR column absent",
+    "UI Register from /login → pending-msg shows '✓ Cadastro enviado! Aguarde aprovação...', stays on /login, not logged in",
+    "UI Visualizador: nav-admin not in DOM, 'Novo Lead' button absent on /kanban and /leads pages, role badge 'VISUALIZADOR' visible in sidebar"
+  ],
+  "failed_tests": [],
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py (new pytest suite, 16 tests across 6 classes)"
+  ],
+  "success_rate": {"backend": "100% (16/16)", "frontend": "100%"},
+  "test_credentials": "admin@ninja.com / ninja2026 (from /app/memory/test_credentials.md)",
+  "seed_data_creation": "Tests create TEST_ prefixed users and leads each run; pending users intentionally NOT deleted so admin can view pending-section. Cleanup occurs for the role-change throwaway user only.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "critical_code_review_comments": [
+    "server.py line 281-282: dead `if 'role' in updates or 'status' in updates: pass` block — harmless but should be removed to silence linters.",
+    "server.py /api/admin/users does NOT propagate name changes to existing leads' owner_name (no owner_name update endpoint at all). Low risk for MVP but means Ranking/Equipe could drift if a user renames themselves via /api/users/me. Consider running an update_many({owner_id: uid}, {owner_name: new_name}) inside PATCH /api/users/me.",
+    "Dashboard metrics is loaded twice on hot navigation (no caching). Acceptable for MVP.",
+    "No rate limit on /api/public/leads — potential spam vector for the public capture endpoint. Recommend basic IP throttle or CAPTCHA before production.",
+    "Frontend Captacao.jsx submit-success screen does not expose a data-testid for the success state (only relies on body text). Adding one (e.g. data-testid='captacao-success') would improve testability.",
+    "Login.jsx pending message uses Portuguese only — i18n not in scope but worth noting.",
+    "All inputs/buttons use data-testid consistently; good test coverage hooks.",
+    "bcrypt hash format verified ($2b$), httpOnly cookies set, CORS allows credentials, brute-force lockout after 5 fails, seed_admin updates existing admin role/status/password — all auth playbook items pass."
+  ],
+  "context_for_next_testing_agent": "Backend test suite at /app/backend/tests/backend_test.py is reusable; run with `pytest backend/tests/backend_test.py -v`. Pending TEST_ users accumulate in DB across runs (this is intentional to keep pending-section populated). Admin password reset is idempotent via startup hook. To test as vendedor/visualizador UI side, register a TEST_ user then approve+role-change via admin session (see fixtures vendedor_session/visualizador_session).",
+  "rca of the issue": "N/A — no failing flows."
+}

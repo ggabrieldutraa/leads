@@ -7,16 +7,15 @@ load_dotenv(ROOT_DIR / '.env')
 import os
 import uuid
 import logging
-import secrets
 from datetime import datetime, timezone, timedelta
 from typing import List, Optional
 
 import bcrypt
 import jwt
-from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, Response, status
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, Response
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
-from pydantic import BaseModel, Field, EmailStr, ConfigDict
+from pydantic import BaseModel, Field, EmailStr
 
 
 # ============ Setup ============
@@ -30,34 +29,31 @@ api_router = APIRouter(prefix="/api")
 JWT_ALGORITHM = "HS256"
 JWT_SECRET = os.environ["JWT_SECRET"]
 STAGES = ["prospeccao", "contato", "proposta", "negociacao", "fechado", "perdido"]
+ROLES = ["admin", "vendedor", "visualizador"]
+HOW_FOUND = ["Recomendação", "Google", "Instagram", "Indicação", "Outro"]
 
 
 # ============ Helpers ============
-def hash_password(password: str) -> str:
-    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+def hash_password(p: str) -> str:
+    return bcrypt.hashpw(p.encode(), bcrypt.gensalt()).decode()
 
 
-def verify_password(plain: str, hashed: str) -> bool:
-    return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
+def verify_password(p: str, h: str) -> bool:
+    return bcrypt.checkpw(p.encode(), h.encode())
 
 
 def create_access_token(user_id: str, email: str) -> str:
-    payload = {
-        "sub": user_id,
-        "email": email,
-        "exp": datetime.now(timezone.utc) + timedelta(hours=12),
-        "type": "access",
-    }
-    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+    return jwt.encode(
+        {"sub": user_id, "email": email, "exp": datetime.now(timezone.utc) + timedelta(hours=12), "type": "access"},
+        JWT_SECRET, algorithm=JWT_ALGORITHM,
+    )
 
 
 def create_refresh_token(user_id: str) -> str:
-    payload = {
-        "sub": user_id,
-        "exp": datetime.now(timezone.utc) + timedelta(days=7),
-        "type": "refresh",
-    }
-    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+    return jwt.encode(
+        {"sub": user_id, "exp": datetime.now(timezone.utc) + timedelta(days=7), "type": "refresh"},
+        JWT_SECRET, algorithm=JWT_ALGORITHM,
+    )
 
 
 def set_auth_cookies(response: Response, access: str, refresh: str):
@@ -65,12 +61,16 @@ def set_auth_cookies(response: Response, access: str, refresh: str):
     response.set_cookie("refresh_token", refresh, httponly=True, secure=True, samesite="none", max_age=604800, path="/")
 
 
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
 async def get_current_user(request: Request) -> dict:
     token = request.cookies.get("access_token")
     if not token:
-        auth_header = request.headers.get("Authorization", "")
-        if auth_header.startswith("Bearer "):
-            token = auth_header[7:]
+        auth = request.headers.get("Authorization", "")
+        if auth.startswith("Bearer "):
+            token = auth[7:]
     if not token:
         raise HTTPException(status_code=401, detail="Não autenticado")
     try:
@@ -80,6 +80,8 @@ async def get_current_user(request: Request) -> dict:
         user = await db.users.find_one({"id": payload["sub"]}, {"_id": 0, "password_hash": 0})
         if not user:
             raise HTTPException(status_code=401, detail="Usuário não encontrado")
+        if user.get("status") != "active":
+            raise HTTPException(status_code=403, detail="Conta inativa ou aguardando aprovação")
         return user
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token expirado")
@@ -87,19 +89,12 @@ async def get_current_user(request: Request) -> dict:
         raise HTTPException(status_code=401, detail="Token inválido")
 
 
-def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+def require_admin(user: dict) -> None:
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Apenas administradores")
 
 
 # ============ Models ============
-class UserPublic(BaseModel):
-    id: str
-    email: str
-    name: str
-    role: str
-    created_at: str
-
-
 class RegisterRequest(BaseModel):
     email: EmailStr
     password: str
@@ -116,8 +111,8 @@ class LeadCreate(BaseModel):
     email: Optional[str] = ""
     phone: Optional[str] = ""
     company: Optional[str] = ""
-    value: float = 0.0
     stage: str = "prospeccao"
+    how_found: Optional[str] = ""
     referrer_name: Optional[str] = ""
     referral_paid: bool = False
     notes: Optional[str] = ""
@@ -128,12 +123,22 @@ class LeadUpdate(BaseModel):
     email: Optional[str] = None
     phone: Optional[str] = None
     company: Optional[str] = None
-    value: Optional[float] = None
     stage: Optional[str] = None
+    how_found: Optional[str] = None
     referrer_name: Optional[str] = None
     referral_paid: Optional[bool] = None
-    notes: Optional[str] = None
     owner_id: Optional[str] = None
+    owner_name: Optional[str] = None
+
+
+class PublicLeadCreate(BaseModel):
+    name: str
+    email: Optional[str] = ""
+    phone: Optional[str] = ""
+    company: Optional[str] = ""
+    how_found: Optional[str] = ""
+    referrer_name: Optional[str] = ""
+    message: Optional[str] = ""
 
 
 class NoteCreate(BaseModel):
@@ -143,7 +148,7 @@ class NoteCreate(BaseModel):
 class TaskCreate(BaseModel):
     title: str
     description: Optional[str] = ""
-    due_date: str  # ISO
+    due_date: str
     lead_id: Optional[str] = None
     assignee_id: Optional[str] = None
 
@@ -157,28 +162,38 @@ class TaskUpdate(BaseModel):
     assignee_id: Optional[str] = None
 
 
-# ============ Auth Endpoints ============
+class UserPrefsUpdate(BaseModel):
+    notify_email: Optional[bool] = None
+    notify_whatsapp: Optional[bool] = None
+    whatsapp_number: Optional[str] = None
+    name: Optional[str] = None
+
+
+class AdminUserUpdate(BaseModel):
+    role: Optional[str] = None
+    status: Optional[str] = None  # active, pending, inactive
+
+
+# ============ Auth ============
 @api_router.post("/auth/register")
-async def register(payload: RegisterRequest, response: Response):
+async def register(payload: RegisterRequest):
     email = payload.email.lower().strip()
-    existing = await db.users.find_one({"email": email})
-    if existing:
+    if await db.users.find_one({"email": email}):
         raise HTTPException(status_code=400, detail="Email já cadastrado")
     user = {
         "id": str(uuid.uuid4()),
         "email": email,
         "password_hash": hash_password(payload.password),
         "name": payload.name.strip(),
-        "role": "member",
+        "role": "vendedor",
+        "status": "pending",
+        "notify_email": True,
+        "notify_whatsapp": False,
+        "whatsapp_number": "",
         "created_at": now_iso(),
     }
     await db.users.insert_one(user)
-    access = create_access_token(user["id"], user["email"])
-    refresh = create_refresh_token(user["id"])
-    set_auth_cookies(response, access, refresh)
-    user.pop("password_hash")
-    user.pop("_id", None)
-    return user
+    return {"ok": True, "message": "Cadastro enviado! Aguarde aprovação de um administrador para acessar."}
 
 
 @api_router.post("/auth/login")
@@ -194,17 +209,22 @@ async def login(payload: LoginRequest, response: Response, request: Request):
     user = await db.users.find_one({"email": email})
     if not user or not verify_password(payload.password, user["password_hash"]):
         count = (attempt.get("count", 0) if attempt else 0) + 1
-        update = {"identifier": identifier, "count": count}
+        upd = {"identifier": identifier, "count": count}
         if count >= 5:
-            update["locked_until"] = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
-        await db.login_attempts.update_one({"identifier": identifier}, {"$set": update}, upsert=True)
+            upd["locked_until"] = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
+        await db.login_attempts.update_one({"identifier": identifier}, {"$set": upd}, upsert=True)
         raise HTTPException(status_code=401, detail="Email ou senha inválidos")
+
+    if user.get("status") == "pending":
+        raise HTTPException(status_code=403, detail="Sua conta está aguardando aprovação de um administrador.")
+    if user.get("status") == "inactive":
+        raise HTTPException(status_code=403, detail="Sua conta está desativada. Contate um administrador.")
 
     await db.login_attempts.delete_one({"identifier": identifier})
     access = create_access_token(user["id"], user["email"])
     refresh = create_refresh_token(user["id"])
     set_auth_cookies(response, access, refresh)
-    user.pop("password_hash")
+    user.pop("password_hash", None)
     user.pop("_id", None)
     return user
 
@@ -221,41 +241,87 @@ async def me(user: dict = Depends(get_current_user)):
     return user
 
 
-@api_router.post("/auth/refresh")
-async def refresh_token(request: Request, response: Response):
-    rt = request.cookies.get("refresh_token")
-    if not rt:
-        raise HTTPException(status_code=401, detail="Sem refresh token")
-    try:
-        payload = jwt.decode(rt, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-        if payload.get("type") != "refresh":
-            raise HTTPException(status_code=401, detail="Token inválido")
-        user = await db.users.find_one({"id": payload["sub"]}, {"_id": 0, "password_hash": 0})
-        if not user:
-            raise HTTPException(status_code=401, detail="Usuário não encontrado")
-        access = create_access_token(user["id"], user["email"])
-        response.set_cookie("access_token", access, httponly=True, secure=True, samesite="none", max_age=43200, path="/")
-        return {"ok": True}
-    except jwt.InvalidTokenError:
-        raise HTTPException(status_code=401, detail="Token inválido")
+# ============ User self ============
+@api_router.patch("/users/me")
+async def update_me(payload: UserPrefsUpdate, user: dict = Depends(get_current_user)):
+    updates = {k: v for k, v in payload.model_dump().items() if v is not None}
+    if updates:
+        await db.users.update_one({"id": user["id"]}, {"$set": updates})
+    u = await db.users.find_one({"id": user["id"]}, {"_id": 0, "password_hash": 0})
+    return u
 
 
-# ============ Users / Team ============
 @api_router.get("/users")
 async def list_users(user: dict = Depends(get_current_user)):
-    users = await db.users.find({}, {"_id": 0, "password_hash": 0}).to_list(500)
+    users = await db.users.find({"status": "active"}, {"_id": 0, "password_hash": 0}).to_list(500)
     return users
 
 
-# ============ Leads ============
+# ============ Admin: user management ============
+@api_router.get("/admin/users")
+async def admin_list_users(user: dict = Depends(get_current_user)):
+    require_admin(user)
+    users = await db.users.find({}, {"_id": 0, "password_hash": 0}).sort("created_at", -1).to_list(1000)
+    return users
+
+
+@api_router.patch("/admin/users/{user_id}")
+async def admin_update_user(user_id: str, payload: AdminUserUpdate, user: dict = Depends(get_current_user)):
+    require_admin(user)
+    updates = {k: v for k, v in payload.model_dump().items() if v is not None}
+    if "role" in updates and updates["role"] not in ROLES:
+        raise HTTPException(status_code=400, detail="Papel inválido")
+    if "status" in updates and updates["status"] not in ["active", "pending", "inactive"]:
+        raise HTTPException(status_code=400, detail="Status inválido")
+    result = await db.users.update_one({"id": user_id}, {"$set": updates})
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado")
+    u = await db.users.find_one({"id": user_id}, {"_id": 0, "password_hash": 0})
+    # propagate owner_name change to leads
+    if "role" in updates or "status" in updates:
+        pass
+    return u
+
+
+@api_router.delete("/admin/users/{user_id}")
+async def admin_delete_user(user_id: str, user: dict = Depends(get_current_user)):
+    require_admin(user)
+    if user_id == user["id"]:
+        raise HTTPException(status_code=400, detail="Não é possível excluir você mesmo")
+    await db.users.delete_one({"id": user_id})
+    return {"ok": True}
+
+
+# ============ Leads (role-based) ============
+def lead_query_for(user: dict) -> dict:
+    role = user.get("role")
+    if role == "vendedor":
+        return {"owner_id": user["id"]}
+    return {}  # admin and visualizador see all
+
+
+def can_edit_lead(user: dict, lead: dict) -> bool:
+    role = user.get("role")
+    if role == "admin":
+        return True
+    if role == "visualizador":
+        return False
+    if role == "vendedor":
+        return lead.get("owner_id") == user["id"]
+    return False
+
+
 @api_router.get("/leads")
 async def list_leads(user: dict = Depends(get_current_user)):
-    leads = await db.leads.find({}, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    q = lead_query_for(user)
+    leads = await db.leads.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
     return leads
 
 
 @api_router.post("/leads")
 async def create_lead(payload: LeadCreate, user: dict = Depends(get_current_user)):
+    if user.get("role") == "visualizador":
+        raise HTTPException(status_code=403, detail="Sem permissão")
     if payload.stage not in STAGES:
         raise HTTPException(status_code=400, detail="Etapa inválida")
     lead = payload.model_dump()
@@ -276,39 +342,100 @@ async def get_lead(lead_id: str, user: dict = Depends(get_current_user)):
     lead = await db.leads.find_one({"id": lead_id}, {"_id": 0})
     if not lead:
         raise HTTPException(status_code=404, detail="Lead não encontrado")
+    if user.get("role") == "vendedor" and lead.get("owner_id") != user["id"]:
+        raise HTTPException(status_code=403, detail="Sem acesso a este lead")
     return lead
 
 
 @api_router.patch("/leads/{lead_id}")
 async def update_lead(lead_id: str, payload: LeadUpdate, user: dict = Depends(get_current_user)):
+    lead = await db.leads.find_one({"id": lead_id}, {"_id": 0})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead não encontrado")
+    if not can_edit_lead(user, lead):
+        raise HTTPException(status_code=403, detail="Sem permissão para editar")
     updates = {k: v for k, v in payload.model_dump().items() if v is not None}
     if "stage" in updates and updates["stage"] not in STAGES:
         raise HTTPException(status_code=400, detail="Etapa inválida")
+    # only admin can transfer ownership
+    if ("owner_id" in updates or "owner_name" in updates) and user.get("role") != "admin":
+        updates.pop("owner_id", None)
+        updates.pop("owner_name", None)
     updates["updated_at"] = now_iso()
-    result = await db.leads.update_one({"id": lead_id}, {"$set": updates})
-    if result.matched_count == 0:
-        raise HTTPException(status_code=404, detail="Lead não encontrado")
-    lead = await db.leads.find_one({"id": lead_id}, {"_id": 0})
-    return lead
+    await db.leads.update_one({"id": lead_id}, {"$set": updates})
+    return await db.leads.find_one({"id": lead_id}, {"_id": 0})
 
 
 @api_router.delete("/leads/{lead_id}")
 async def delete_lead(lead_id: str, user: dict = Depends(get_current_user)):
+    lead = await db.leads.find_one({"id": lead_id}, {"_id": 0})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead não encontrado")
+    if not can_edit_lead(user, lead):
+        raise HTTPException(status_code=403, detail="Sem permissão")
     await db.leads.delete_one({"id": lead_id})
     await db.notes.delete_many({"lead_id": lead_id})
     await db.tasks.delete_many({"lead_id": lead_id})
     return {"ok": True}
 
 
+# ============ Public capture ============
+@api_router.post("/public/leads")
+async def public_create_lead(payload: PublicLeadCreate):
+    # Assign to first admin as owner
+    admin = await db.users.find_one({"role": "admin", "status": "active"})
+    owner_id = admin["id"] if admin else None
+    owner_name = admin["name"] if admin else "—"
+    lead = {
+        "id": str(uuid.uuid4()),
+        "name": payload.name,
+        "email": payload.email,
+        "phone": payload.phone,
+        "company": payload.company,
+        "stage": "prospeccao",
+        "how_found": payload.how_found,
+        "referrer_name": payload.referrer_name,
+        "referral_paid": False,
+        "owner_id": owner_id,
+        "owner_name": owner_name,
+        "source": "captacao_publica",
+        "created_at": now_iso(),
+        "updated_at": now_iso(),
+    }
+    await db.leads.insert_one(lead)
+    if payload.message:
+        await db.notes.insert_one({
+            "id": str(uuid.uuid4()),
+            "lead_id": lead["id"],
+            "content": f"[Mensagem da captação pública] {payload.message}",
+            "user_id": "public",
+            "user_name": "Captação Pública",
+            "created_at": now_iso(),
+        })
+    return {"ok": True, "message": "Recebemos seu contato! Em breve falaremos com você."}
+
+
 # ============ Notes ============
 @api_router.get("/leads/{lead_id}/notes")
 async def list_notes(lead_id: str, user: dict = Depends(get_current_user)):
+    lead = await db.leads.find_one({"id": lead_id})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead não encontrado")
+    if user.get("role") == "vendedor" and lead.get("owner_id") != user["id"]:
+        raise HTTPException(status_code=403, detail="Sem acesso")
     notes = await db.notes.find({"lead_id": lead_id}, {"_id": 0}).sort("created_at", -1).to_list(500)
     return notes
 
 
 @api_router.post("/leads/{lead_id}/notes")
 async def add_note(lead_id: str, payload: NoteCreate, user: dict = Depends(get_current_user)):
+    if user.get("role") == "visualizador":
+        raise HTTPException(status_code=403, detail="Sem permissão")
+    lead = await db.leads.find_one({"id": lead_id})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead não encontrado")
+    if user.get("role") == "vendedor" and lead.get("owner_id") != user["id"]:
+        raise HTTPException(status_code=403, detail="Sem acesso")
     note = {
         "id": str(uuid.uuid4()),
         "lead_id": lead_id,
@@ -325,12 +452,16 @@ async def add_note(lead_id: str, payload: NoteCreate, user: dict = Depends(get_c
 # ============ Tasks ============
 @api_router.get("/tasks")
 async def list_tasks(user: dict = Depends(get_current_user)):
-    tasks = await db.tasks.find({}, {"_id": 0}).sort("due_date", 1).to_list(2000)
+    role = user.get("role")
+    q = {} if role in ("admin", "visualizador") else {"$or": [{"assignee_id": user["id"]}, {"created_by": user["id"]}]}
+    tasks = await db.tasks.find(q, {"_id": 0}).sort("due_date", 1).to_list(2000)
     return tasks
 
 
 @api_router.post("/tasks")
 async def create_task(payload: TaskCreate, user: dict = Depends(get_current_user)):
+    if user.get("role") == "visualizador":
+        raise HTTPException(status_code=403, detail="Sem permissão")
     task = payload.model_dump()
     task.update({
         "id": str(uuid.uuid4()),
@@ -348,70 +479,87 @@ async def create_task(payload: TaskCreate, user: dict = Depends(get_current_user
 
 @api_router.patch("/tasks/{task_id}")
 async def update_task(task_id: str, payload: TaskUpdate, user: dict = Depends(get_current_user)):
+    if user.get("role") == "visualizador":
+        raise HTTPException(status_code=403, detail="Sem permissão")
     updates = {k: v for k, v in payload.model_dump().items() if v is not None}
     result = await db.tasks.update_one({"id": task_id}, {"$set": updates})
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Tarefa não encontrada")
-    task = await db.tasks.find_one({"id": task_id}, {"_id": 0})
-    return task
+    return await db.tasks.find_one({"id": task_id}, {"_id": 0})
 
 
 @api_router.delete("/tasks/{task_id}")
 async def delete_task(task_id: str, user: dict = Depends(get_current_user)):
+    if user.get("role") == "visualizador":
+        raise HTTPException(status_code=403, detail="Sem permissão")
     await db.tasks.delete_one({"id": task_id})
     return {"ok": True}
 
 
-# ============ Dashboard ============
+# ============ Dashboard (no values) ============
 @api_router.get("/dashboard/metrics")
 async def dashboard_metrics(user: dict = Depends(get_current_user)):
-    leads = await db.leads.find({}, {"_id": 0}).to_list(5000)
+    q = lead_query_for(user)
+    leads = await db.leads.find(q, {"_id": 0}).to_list(5000)
     total = len(leads)
     by_stage = {s: 0 for s in STAGES}
-    total_value = 0.0
-    won_value = 0.0
     pending_referral_payouts = 0
+    new_this_week = 0
+    week_ago = datetime.now(timezone.utc) - timedelta(days=7)
     for l in leads:
         by_stage[l.get("stage", "prospeccao")] = by_stage.get(l.get("stage", "prospeccao"), 0) + 1
-        total_value += float(l.get("value", 0) or 0)
-        if l.get("stage") == "fechado":
-            won_value += float(l.get("value", 0) or 0)
         if l.get("referrer_name") and not l.get("referral_paid"):
             pending_referral_payouts += 1
+        try:
+            if datetime.fromisoformat(l.get("created_at", "")) >= week_ago:
+                new_this_week += 1
+        except Exception:
+            pass
+
     won = by_stage.get("fechado", 0)
-    conversion_rate = (won / total * 100.0) if total else 0.0
+    in_negotiation = by_stage.get("negociacao", 0) + by_stage.get("proposta", 0)
+    decided = won + by_stage.get("perdido", 0)
+    conversion_rate = (won / decided * 100.0) if decided else 0.0
+
+    # Source breakdown
+    source_counts: dict = {}
+    for l in leads:
+        s = (l.get("how_found") or "Não informado").strip() or "Não informado"
+        source_counts[s] = source_counts.get(s, 0) + 1
+    sources = sorted([{"name": k, "count": v} for k, v in source_counts.items()], key=lambda x: x["count"], reverse=True)
 
     # Top referrers
-    referrer_counts: dict = {}
+    ref_counts: dict = {}
     for l in leads:
         ref = (l.get("referrer_name") or "").strip()
         if ref:
-            referrer_counts[ref] = referrer_counts.get(ref, 0) + 1
-    top_referrers = sorted(
-        [{"name": k, "count": v} for k, v in referrer_counts.items()],
-        key=lambda x: x["count"], reverse=True
-    )[:5]
+            ref_counts[ref] = ref_counts.get(ref, 0) + 1
+    top_referrers = sorted([{"name": k, "count": v} for k, v in ref_counts.items()], key=lambda x: x["count"], reverse=True)[:5]
 
-    # Team performance
+    # Team
     team_perf: dict = {}
     for l in leads:
         owner = l.get("owner_name", "—")
-        team_perf.setdefault(owner, {"name": owner, "total": 0, "won": 0, "value": 0.0})
+        team_perf.setdefault(owner, {"name": owner, "total": 0, "won": 0})
         team_perf[owner]["total"] += 1
-        team_perf[owner]["value"] += float(l.get("value", 0) or 0)
         if l.get("stage") == "fechado":
             team_perf[owner]["won"] += 1
     team = sorted(team_perf.values(), key=lambda x: x["won"], reverse=True)
 
+    pending_users = await db.users.count_documents({"status": "pending"}) if user.get("role") == "admin" else 0
+
     return {
         "total_leads": total,
         "by_stage": by_stage,
+        "contracts_won": won,
+        "in_negotiation": in_negotiation,
         "conversion_rate": round(conversion_rate, 1),
-        "total_value": round(total_value, 2),
-        "won_value": round(won_value, 2),
         "pending_referral_payouts": pending_referral_payouts,
+        "new_this_week": new_this_week,
+        "sources": sources,
         "top_referrers": top_referrers,
         "team": team,
+        "pending_users": pending_users,
     }
 
 
@@ -420,10 +568,11 @@ async def dashboard_metrics(user: dict = Depends(get_current_user)):
 async def on_startup():
     await db.users.create_index("email", unique=True)
     await db.leads.create_index("stage")
+    await db.leads.create_index("owner_id")
     await db.notes.create_index("lead_id")
     await db.tasks.create_index("due_date")
     await db.login_attempts.create_index("identifier")
-    # Seed admin
+
     admin_email = os.environ.get("ADMIN_EMAIL", "admin@ninja.com")
     admin_password = os.environ.get("ADMIN_PASSWORD", "ninja2026")
     existing = await db.users.find_one({"email": admin_email})
@@ -434,13 +583,27 @@ async def on_startup():
             "password_hash": hash_password(admin_password),
             "name": "Admin Ninja",
             "role": "admin",
+            "status": "active",
+            "notify_email": True,
+            "notify_whatsapp": False,
+            "whatsapp_number": "",
             "created_at": now_iso(),
         })
-    elif not verify_password(admin_password, existing["password_hash"]):
-        await db.users.update_one(
-            {"email": admin_email},
-            {"$set": {"password_hash": hash_password(admin_password)}}
-        )
+    else:
+        upd = {}
+        if not verify_password(admin_password, existing["password_hash"]):
+            upd["password_hash"] = hash_password(admin_password)
+        if existing.get("status") != "active":
+            upd["status"] = "active"
+        if existing.get("role") != "admin":
+            upd["role"] = "admin"
+        if upd:
+            await db.users.update_one({"email": admin_email}, {"$set": upd})
+    # Backfill: any user without status -> active (existing accounts pre-update)
+    await db.users.update_many({"status": {"$exists": False}}, {"$set": {"status": "active"}})
+    await db.users.update_many({"role": {"$exists": False}}, {"$set": {"role": "vendedor"}})
+    # Migrate legacy role "member" -> "vendedor"
+    await db.users.update_many({"role": "member"}, {"$set": {"role": "vendedor"}})
 
 
 @app.on_event("shutdown")
@@ -458,5 +621,5 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)

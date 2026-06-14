@@ -9,9 +9,12 @@ import Kanban from "@/pages/Kanban";
 import Leads from "@/pages/Leads";
 import LeadDetail from "@/pages/LeadDetail";
 import Tasks from "@/pages/Tasks";
+import Admin from "@/pages/Admin";
+import Profile from "@/pages/Profile";
+import Captacao from "@/pages/Captacao";
 import Layout from "@/components/Layout";
 
-function Protected({ children }) {
+function Protected({ children, adminOnly = false }) {
   const { user, ready } = useAuth();
   if (!ready) {
     return (
@@ -21,6 +24,7 @@ function Protected({ children }) {
     );
   }
   if (!user) return <Navigate to="/login" replace />;
+  if (adminOnly && user.role !== "admin") return <Navigate to="/" replace />;
   return <Layout>{children}</Layout>;
 }
 
@@ -38,12 +42,15 @@ export default function App() {
         <BrowserRouter>
           <Toaster position="top-right" richColors />
           <Routes>
+            <Route path="/captar" element={<Captacao />} />
             <Route path="/login" element={<PublicOnly><Login /></PublicOnly>} />
             <Route path="/" element={<Protected><Dashboard /></Protected>} />
             <Route path="/kanban" element={<Protected><Kanban /></Protected>} />
             <Route path="/leads" element={<Protected><Leads /></Protected>} />
             <Route path="/leads/:id" element={<Protected><LeadDetail /></Protected>} />
             <Route path="/tarefas" element={<Protected><Tasks /></Protected>} />
+            <Route path="/perfil" element={<Protected><Profile /></Protected>} />
+            <Route path="/admin" element={<Protected adminOnly><Admin /></Protected>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>

@@ -4,9 +4,11 @@ import { STAGES } from "@/lib/stages";
 import api from "@/lib/api";
 import { toast } from "sonner";
 
+const HOW_FOUND = ["Recomendação", "Google", "Instagram", "Indicação", "Outro"];
+
 const empty = {
-  name: "", email: "", phone: "", company: "", value: 0,
-  stage: "prospeccao", referrer_name: "", referral_paid: false,
+  name: "", email: "", phone: "", company: "",
+  stage: "prospeccao", how_found: "", referrer_name: "", referral_paid: false,
 };
 
 export default function LeadFormDialog({ open, onClose, onCreated, initial = null }) {
@@ -20,17 +22,22 @@ export default function LeadFormDialog({ open, onClose, onCreated, initial = nul
     e.preventDefault();
     setSaving(true);
     try {
+      const payload = { ...form };
+      if (payload.how_found !== "Indicação") {
+        payload.referrer_name = "";
+        payload.referral_paid = false;
+      }
       if (isEdit) {
-        await api.patch(`/leads/${initial.id}`, form);
+        await api.patch(`/leads/${initial.id}`, payload);
         toast.success("Lead atualizado");
       } else {
-        await api.post("/leads", { ...form, value: Number(form.value) || 0 });
+        await api.post("/leads", payload);
         toast.success("Lead criado!");
       }
       onCreated && onCreated();
       onClose();
     } catch (err) {
-      toast.error("Erro ao salvar lead");
+      toast.error(err.response?.data?.detail || "Erro ao salvar lead");
     } finally {
       setSaving(false);
     }
@@ -40,7 +47,7 @@ export default function LeadFormDialog({ open, onClose, onCreated, initial = nul
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-xl border-2 border-[#00185a] shadow-[6px_6px_0px_#00185a]" data-testid="lead-form-dialog">
+      <DialogContent className="max-w-xl border-2 border-[#00185a] shadow-[6px_6px_0px_#00185a] max-h-[90vh] overflow-y-auto" data-testid="lead-form-dialog">
         <DialogHeader>
           <DialogTitle className="font-display text-3xl uppercase text-[#00185a]">
             {isEdit ? "Editar Lead" : "Novo Lead"}
@@ -65,30 +72,32 @@ export default function LeadFormDialog({ open, onClose, onCreated, initial = nul
               <input className="brutal-input" value={form.company} onChange={upd("company")} data-testid="lead-company-input" />
             </div>
             <div>
-              <label className="text-xs uppercase font-bold tracking-wider mb-1 block">Valor (R$)</label>
-              <input type="number" step="0.01" className="brutal-input" value={form.value} onChange={upd("value")} data-testid="lead-value-input" />
-            </div>
-            <div>
               <label className="text-xs uppercase font-bold tracking-wider mb-1 block">Etapa</label>
               <select className="brutal-input" value={form.stage} onChange={upd("stage")} data-testid="lead-stage-select">
                 {STAGES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
               </select>
             </div>
-            <div>
-              <label className="text-xs uppercase font-bold tracking-wider mb-1 block">Quem indicou</label>
-              <input className="brutal-input" value={form.referrer_name} onChange={upd("referrer_name")} placeholder="Nome do indicador" data-testid="lead-referrer-input" />
+            <div className="col-span-2">
+              <label className="text-xs uppercase font-bold tracking-wider mb-1 block">Como nos encontrou?</label>
+              <select className="brutal-input" value={form.how_found} onChange={upd("how_found")} data-testid="lead-how-found-select">
+                <option value="">Selecione...</option>
+                {HOW_FOUND.map((h) => <option key={h} value={h}>{h}</option>)}
+              </select>
             </div>
-            <div className="col-span-2 flex items-center gap-2 pt-2">
-              <input
-                type="checkbox"
-                id="referral_paid"
-                checked={!!form.referral_paid}
-                onChange={(e) => setForm({ ...form, referral_paid: e.target.checked })}
-                className="w-5 h-5 accent-[#0ef3b4]"
-                data-testid="lead-referral-paid-checkbox"
-              />
-              <label htmlFor="referral_paid" className="font-bold uppercase tracking-wider text-sm">Indicação paga</label>
-            </div>
+            {form.how_found === "Indicação" && (
+              <>
+                <div className="col-span-2">
+                  <label className="text-xs uppercase font-bold tracking-wider mb-1 block">Quem indicou? *</label>
+                  <input className="brutal-input" value={form.referrer_name} onChange={upd("referrer_name")} placeholder="Nome de quem fez a indicação" data-testid="lead-referrer-input" required />
+                </div>
+                <div className="col-span-2 flex items-center gap-2 pt-1">
+                  <input type="checkbox" id="referral_paid" checked={!!form.referral_paid}
+                    onChange={(e) => setForm({ ...form, referral_paid: e.target.checked })}
+                    className="w-5 h-5 accent-[#0ef3b4]" data-testid="lead-referral-paid-checkbox" />
+                  <label htmlFor="referral_paid" className="font-bold uppercase tracking-wider text-sm">Indicação paga</label>
+                </div>
+              </>
+            )}
           </div>
           <div className="flex gap-3 justify-end pt-3">
             <button type="button" onClick={onClose} className="brutal-btn bg-white text-[#00185a] px-4 py-2 uppercase tracking-wider text-sm">Cancelar</button>
