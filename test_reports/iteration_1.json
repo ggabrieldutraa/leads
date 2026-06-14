@@ -1,0 +1,26 @@
+{
+  "summary": "First-finish smoke test of NINJA CRM. Backend smoke (login, /auth/me, /dashboard/metrics, /leads GET+POST, /tasks) all 200 OK with correct UUID ids and ISO datetime strings (no ObjectId leak). Frontend end-to-end: login -> dashboard (6 KPIs) -> Kanban (new lead created, appears in prospeccao lane) -> referral toggle clickable -> Leads list (table populated) -> Lead Detail (name, info, indication, stage select dropdown, note added & shown in timeline with user+timestamp) -> Tasks (new task created and visible) -> Logout returns to /login. App is in Portuguese, JWT cookie auth working cross-origin. Ready for first finish.",
+  "tested_scope": ["frontend", "backend", "auth", "integration"],
+  "passed": [
+    "Backend: POST /api/auth/login 200 + sets cookies",
+    "Backend: GET /api/auth/me 200 with UUID id and ISO created_at",
+    "Backend: GET /api/dashboard/metrics 200 with full KPI payload",
+    "Backend: POST /api/leads 200 returns UUID id, owner_name, ISO timestamps (no ObjectId)",
+    "Backend: GET /api/tasks 200",
+    "Frontend: Login redirects to dashboard (/)",
+    "Frontend: Dashboard renders 6 KPI cards (Leads Totais, Conversao, Valor em Funil, Fechado, Indicacoes a Pagar, Vendas Fechadas), Funil por Etapa, Ranking da Equipe",
+    "Frontend: Kanban Novo Lead form accepts all fields and created lead appears in correct lane",
+    "Frontend: Kanban referral paid toggle (toggle-paid-*) clickable",
+    "Frontend: Leads page table renders rows, search/filter inputs present",
+    "Frontend: Lead detail page loads via name Link, shows informacoes block, indicacao + pago toggle, stage select dropdown with all 6 stages (Prospeccao/Contato/Proposta/Negociacao/Fechado/Perdido)",
+    "Frontend: Add note creates timeline entry with user name + timestamp",
+    "Frontend: Tasks page Novo Tarefa flow creates task and renders it",
+    "Frontend: Logout returns to /login and clears session"
+  ],
+  "failed": [],
+  "action_items": [],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "retest_needed": false,
+  "full_testing_deferred": true,
+  "notes": "Test_credentials.md found and used (admin@ninja.com / ninja2026). Lead detail navigation requires clicking the name <Link> inside the row, not the row itself - works as designed. Stage select is a native HTML <select> (not Radix) - opens correctly; option selection via Playwright requires select_option() rather than click(), this is a test-script consideration only and does not affect users."
+}
