@@ -13,6 +13,7 @@ import Admin from "@/pages/Admin";
 import Profile from "@/pages/Profile";
 import Captacao from "@/pages/Captacao";
 import Layout from "@/components/Layout";
+import InstallPrompt from "@/components/InstallPrompt";
 
 function Protected({ children, adminOnly = false }) {
   const { user, ready } = useAuth();
@@ -41,6 +42,7 @@ export default function App() {
       <AuthProvider>
         <BrowserRouter>
           <Toaster position="top-right" richColors />
+          <InstallPrompt />
           <Routes>
             <Route path="/captar" element={<Captacao />} />
             <Route path="/login" element={<PublicOnly><Login /></PublicOnly>} />
