@@ -1,0 +1,94 @@
+{
+  "theme": "LIGHT",
+  "archetype": "Archetype 4 (Swiss & High-Contrast) modified for 'Sales War Room'",
+  "colors": {
+    "background": "#f6f1f1",
+    "surface": "#ffffff",
+    "primary": "#00185a",
+    "primary_foreground": "#ffffff",
+    "accent": "#0f64f8",
+    "accent_foreground": "#ffffff",
+    "success": "#0ef3b4",
+    "success_foreground": "#00185a",
+    "muted": "#e2e4e9",
+    "muted_foreground": "#4b5563",
+    "border": "#00185a"
+  },
+  "typography": {
+    "heading_font": "Barlow Condensed",
+    "body_font": "Manrope",
+    "rules": [
+      "Use 'Barlow Condensed' uppercase with tracking-wide for all headings (H1-H4) and KPI numbers to emphasize the bold, dynamic NINJA brand.",
+      "Use 'Manrope' for body text, inputs, and standard UI elements for perfect legibility.",
+      "Never use Inter or Roboto."
+    ]
+  },
+  "layout": {
+    "spacing": "Generous inner padding (p-6, p-8) to balance heavy borders.",
+    "borders": "Bold. Use 2px solid borders (border-2 border-[#00185a]) on cards, inputs, and buttons.",
+    "radius": "Minimal. Use rounded-md (6px) or rounded-sm to keep it sharp and energetic.",
+    "shadows": "High-impact neo-brutalist. Use shadow-[4px_4px_0px_#00185a] for cards and buttons. On hover, translate-y-[-2px] and translate-x-[-2px] and increase shadow to [6px_6px_0px_#00185a].",
+    "grid": "Control Room grid. Dense but highly separated by strong lines."
+  },
+  "motion": {
+    "transitions": "Snappy and quick (duration-150 ease-out).",
+    "interactions": "Hover states must feel tactile (push down or lift up with solid shadow changes).",
+    "celebration": "Use canvas-confetti triggered on 'Fechado/Won' column drop in the Kanban. Flash the background of the card to #0ef3b4 momentarily."
+  },
+  "components": {
+    "cards": "White background (#ffffff), 2px #00185a border, offset shadow.",
+    "buttons_primary": "Background #0f64f8, text #ffffff, 2px border #00185a, offset shadow. Hover: bg-[#00185a].",
+    "buttons_success": "Background #0ef3b4, text #00185a, 2px border #00185a, offset shadow. Used for winning actions.",
+    "inputs": "Shadcn default completely overridden: 2px border #00185a, rounded-sm, bg-white. Focus: ring-0, shadow-[4px_4px_0px_#0f64f8].",
+    "kanban": "Lanes should have a subtle bg (#e2e4e9) with no borders. Cards inside should be white, 2px border, heavy shadow."
+  },
+  "icons_and_assets": {
+    "icon_library": "lucide-react (bold stroke width: 2.5 or 3 for key icons)",
+    "images": [
+      {
+        "category": "logo_green_dark_bg",
+        "url": "https://customer-assets.emergentagent.com/job_lead-management-26/artifacts/w8nukfbk_Logo%20Completo%20Verde.png",
+        "description": "Mint green logo for use on dark navy backgrounds (e.g., sidebar top)."
+      },
+      {
+        "category": "logo_dark_blue_light_bg",
+        "url": "https://customer-assets.emergentagent.com/job_lead-management-26/artifacts/0xjlv740_Logo%20sem%20espa%C3%A7o%20azul%20escuro.png",
+        "description": "Dark blue logo for use on off-white or white backgrounds (e.g., login screen, light headers)."
+      },
+      {
+        "category": "logo_white_black_bg",
+        "url": "https://customer-assets.emergentagent.com/job_lead-management-26/artifacts/k4cvc9dm_PNGPrancheta%2016.png",
+        "description": "White logo for pure black backgrounds."
+      },
+      {
+        "category": "logo_green_black_bg",
+        "url": "https://customer-assets.emergentagent.com/job_lead-management-26/artifacts/er0xsod5_PNGPrancheta%2013.png",
+        "description": "Green logo for pure black backgrounds."
+      },
+      {
+        "category": "login_background",
+        "url": "https://images.unsplash.com/photo-1605106702734-205df224ecce?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA2ODl8MHwxfHNlYXJjaHwxfHxhYnN0cmFjdCUyMGdlb21ldHJpYyUyMGJsdWUlMjBwYXR0ZXJufGVufDB8fHx8MTc4MTQ0NDE1Mnww&ixlib=rb-4.1.0&q=85",
+        "description": "Abstract geometric blue pattern used for the login page split-screen background."
+      },
+      {
+        "category": "celebration_empty_state",
+        "url": "https://images.unsplash.com/photo-1600880292203-757bb62b4baf?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjY2NzN8MHwxfHNlYXJjaHwyfHxzYWxlcyUyMHRlYW0lMjBzdWNjZXNzfGVufDB8fHx8MTc4MTQ0NDE1M3ww&ixlib=rb-4.1.0&q=85",
+        "description": "Team high-five used for empty states or 'all tasks done' screens."
+      }
+    ]
+  },
+  "testing": {
+    "attributes": "All interactive and key informational elements MUST include a data-testid attribute in kebab-case."
+  },
+  "instructions_to_main_agent": [
+    "Build a Multi-page React Application with React Router.",
+    "Pages required: Login, Dashboard (Overview), Kanban Board (Prospecção -> Contato -> Proposta -> Negociação -> Fechado), Lead Registration, Lead Detail, Tasks/Calendar.",
+    "UI MUST be in Portuguese (pt-BR).",
+    "Install and use 'canvas-confetti' for when a lead is dragged into the 'Fechado' column.",
+    "Apply neo-brutalist styling: sharp corners, thick borders (#00185a), and hard offset shadows. This is critical for the 'arrojado e dinâmico' (bold and dynamic) Ninja brand.",
+    "Use 'Barlow Condensed' for numbers, KPIs, and Headers. Import from Google Fonts in index.html.",
+    "Use 'Manrope' for body text. Import from Google Fonts in index.html.",
+    "Do NOT use standard Shadcn faint shadows. Override all card and button shadows to shadow-[4px_4px_0px_#00185a] or similar.",
+    "Ensure the sidebar or main navigation is anchored in the deep navy color (#00185a) using the mint green logo."
+  ]
+}
