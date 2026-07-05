@@ -30,7 +30,13 @@ JWT_ALGORITHM = "HS256"
 JWT_SECRET = os.environ["JWT_SECRET"]
 STAGES = ["prospeccao", "contato", "proposta", "negociacao", "fechado", "perdido"]
 ROLES = ["admin", "vendedor", "visualizador"]
-HOW_FOUND = ["Recomendação", "Google", "Instagram", "Indicação", "Outro"]
+DEFAULT_HOW_FOUND = [
+    {"label": "Recomendação", "requires_referrer": False},
+    {"label": "Google", "requires_referrer": False},
+    {"label": "Instagram", "requires_referrer": False},
+    {"label": "Indicação", "requires_referrer": True},
+    {"label": "Outro", "requires_referrer": False},
+]
 
 
 # ============ Helpers ============
@@ -169,6 +175,15 @@ class UserPrefsUpdate(BaseModel):
     name: Optional[str] = None
 
 
+class HowFoundOption(BaseModel):
+    label: str
+    requires_referrer: bool = False
+
+
+class HowFoundUpdate(BaseModel):
+    options: List[HowFoundOption]
+
+
 class AdminUserUpdate(BaseModel):
     role: Optional[str] = None
     status: Optional[str] = None  # active, pending, inactive
@@ -258,6 +273,44 @@ async def update_me(payload: UserPrefsUpdate, user: dict = Depends(get_current_u
 async def list_users(user: dict = Depends(get_current_user)):
     users = await db.users.find({"status": "active"}, {"_id": 0, "password_hash": 0}).to_list(500)
     return users
+
+
+# ============ Settings: How Found options ============
+async def get_how_found_options() -> List[dict]:
+    doc = await db.settings.find_one({"_id": "how_found"})
+    if not doc:
+        return [o.copy() for o in DEFAULT_HOW_FOUND]
+    return doc.get("options", [])
+
+
+@api_router.get("/settings/how-found")
+async def settings_how_found():
+    return await get_how_found_options()
+
+
+@api_router.put("/admin/settings/how-found")
+async def admin_update_how_found(payload: HowFoundUpdate, user: dict = Depends(get_current_user)):
+    require_admin(user)
+    # validate: non-empty unique labels
+    seen = set()
+    cleaned = []
+    for opt in payload.options:
+        label = opt.label.strip()
+        if not label:
+            continue
+        key = label.lower()
+        if key in seen:
+            raise HTTPException(status_code=400, detail=f"Opção duplicada: {label}")
+        seen.add(key)
+        cleaned.append({"label": label, "requires_referrer": bool(opt.requires_referrer)})
+    if not cleaned:
+        raise HTTPException(status_code=400, detail="Pelo menos uma opção é obrigatória")
+    await db.settings.update_one(
+        {"_id": "how_found"},
+        {"$set": {"options": cleaned, "updated_at": now_iso()}},
+        upsert=True,
+    )
+    return cleaned
 
 
 # ============ Admin: user management ============
@@ -572,6 +625,14 @@ async def on_startup():
     await db.notes.create_index("lead_id")
     await db.tasks.create_index("due_date")
     await db.login_attempts.create_index("identifier")
+
+    # Seed default how_found options
+    if not await db.settings.find_one({"_id": "how_found"}):
+        await db.settings.insert_one({
+            "_id": "how_found",
+            "options": [o.copy() for o in DEFAULT_HOW_FOUND],
+            "updated_at": now_iso(),
+        })
 
     admin_email = os.environ.get("ADMIN_EMAIL", "admin@ninja.com")
     admin_password = os.environ.get("ADMIN_PASSWORD", "ninja2026")

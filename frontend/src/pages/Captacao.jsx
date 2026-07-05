@@ -1,15 +1,21 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import api from "@/lib/api";
 import { toast } from "sonner";
 import { CheckCircle2 } from "lucide-react";
 
 const LOGO_GREEN = "https://customer-assets.emergentagent.com/job_lead-management-26/artifacts/w8nukfbk_Logo%20Completo%20Verde.png";
-const HOW_FOUND = ["Recomendação", "Google", "Instagram", "Indicação", "Outro"];
 
 export default function Captacao() {
   const [form, setForm] = useState({ name: "", email: "", phone: "", company: "", how_found: "", referrer_name: "", message: "" });
   const [sent, setSent] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [options, setOptions] = useState([]);
+
+  useEffect(() => {
+    api.get("/settings/how-found").then((r) => setOptions(r.data)).catch(() => {});
+  }, []);
+
+  const requiresReferrer = options.find((o) => o.label === form.how_found)?.requires_referrer;
 
   const submit = async (e) => {
     e.preventDefault();
@@ -80,10 +86,10 @@ export default function Captacao() {
             <label className="text-xs uppercase font-bold tracking-wider mb-1 block">Como nos encontrou? *</label>
             <select className="brutal-input" required value={form.how_found} onChange={upd("how_found")} data-testid="cap-how-found-select">
               <option value="">Selecione...</option>
-              {HOW_FOUND.map((h) => <option key={h} value={h}>{h}</option>)}
+              {options.map((o) => <option key={o.label} value={o.label}>{o.label}</option>)}
             </select>
           </div>
-          {form.how_found === "Indicação" && (
+          {requiresReferrer && (
             <div>
               <label className="text-xs uppercase font-bold tracking-wider mb-1 block">Quem indicou? *</label>
               <input className="brutal-input" required value={form.referrer_name} onChange={upd("referrer_name")} data-testid="cap-referrer-input" />

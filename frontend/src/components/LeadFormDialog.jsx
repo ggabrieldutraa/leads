@@ -4,8 +4,6 @@ import { STAGES } from "@/lib/stages";
 import api from "@/lib/api";
 import { toast } from "sonner";
 
-const HOW_FOUND = ["Recomendação", "Google", "Instagram", "Indicação", "Outro"];
-
 const empty = {
   name: "", email: "", phone: "", company: "",
   stage: "prospeccao", how_found: "", referrer_name: "", referral_paid: false,
@@ -14,16 +12,23 @@ const empty = {
 export default function LeadFormDialog({ open, onClose, onCreated, initial = null }) {
   const [form, setForm] = useState(initial || empty);
   const [saving, setSaving] = useState(false);
+  const [options, setOptions] = useState([]);
   const isEdit = !!initial;
 
   useEffect(() => { setForm(initial || empty); }, [initial, open]);
+
+  useEffect(() => {
+    if (open) api.get("/settings/how-found").then((r) => setOptions(r.data)).catch(() => {});
+  }, [open]);
+
+  const requiresReferrer = options.find((o) => o.label === form.how_found)?.requires_referrer;
 
   const submit = async (e) => {
     e.preventDefault();
     setSaving(true);
     try {
       const payload = { ...form };
-      if (payload.how_found !== "Indicação") {
+      if (!requiresReferrer) {
         payload.referrer_name = "";
         payload.referral_paid = false;
       }
@@ -81,10 +86,10 @@ export default function LeadFormDialog({ open, onClose, onCreated, initial = nul
               <label className="text-xs uppercase font-bold tracking-wider mb-1 block">Como nos encontrou?</label>
               <select className="brutal-input" value={form.how_found} onChange={upd("how_found")} data-testid="lead-how-found-select">
                 <option value="">Selecione...</option>
-                {HOW_FOUND.map((h) => <option key={h} value={h}>{h}</option>)}
+                {options.map((o) => <option key={o.label} value={o.label}>{o.label}</option>)}
               </select>
             </div>
-            {form.how_found === "Indicação" && (
+            {requiresReferrer && (
               <>
                 <div className="col-span-2">
                   <label className="text-xs uppercase font-bold tracking-wider mb-1 block">Quem indicou? *</label>

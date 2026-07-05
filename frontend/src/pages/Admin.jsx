@@ -3,6 +3,7 @@ import api from "@/lib/api";
 import { toast } from "sonner";
 import { Shield, UserCheck, UserX, Trash2 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import HowFoundManager from "@/components/HowFoundManager";
 
 const ROLES = [
   { id: "admin", label: "Admin", color: "#0f64f8" },
